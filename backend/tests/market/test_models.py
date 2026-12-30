@@ -75,3 +75,24 @@ class TestPriceUpdate:
 
         with pytest.raises(AttributeError):
             update.price = 200.00  # Should raise error
+
+    def test_to_dict_session_fields(self):
+        """to_dict includes session_open and session_change_percent."""
+        update = PriceUpdate(
+            ticker="AAPL", price=190.52, previous_price=190.41,
+            timestamp=1234567890.0, session_open=190.00,
+        )
+        result = update.to_dict()
+        assert result["session_open"] == 190.00
+        assert result["session_change_percent"] == 0.2737
+
+    def test_session_open_defaults_to_previous_price(self):
+        """Without an explicit session_open, previous_price is used."""
+        update = PriceUpdate(ticker="AAPL", price=191.00, previous_price=190.00, timestamp=1.0)
+        assert update.session_open == 190.00
+        assert update.session_change_percent == 0.5263
+
+    def test_session_change_percent_zero_open(self):
+        """A zero session open does not divide by zero."""
+        update = PriceUpdate(ticker="X", price=1.0, previous_price=0.0, timestamp=1.0, session_open=0.0)
+        assert update.session_change_percent == 0.0

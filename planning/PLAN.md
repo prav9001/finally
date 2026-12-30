@@ -454,3 +454,60 @@ The container is designed to deploy to AWS App Runner, Render, or any container 
 - Portfolio visualization: heatmap renders with correct colors, P&L chart has data points
 - AI chat (mocked): send a message, receive a response, trade execution appears inline
 - SSE resilience: disconnect and verify reconnection
+
+---
+
+## 13. Review: Questions, Clarifications, Feedback & Simplifications
+
+*Added by a documentation review. Each item is a question to resolve or a proposed change. Nothing here overrides sections 1–12 until those sections are updated.*
+
+
+
+### 13.2 Ambiguities to Resolve
+
+**Market data / SSE**
+
+3. **"Daily change %" has no defined baseline.** The simulator has no trading day or prior close. Proposal: define it as the change from the seed/session-start price (simulator) or prior close (Massive), and have the backend include it in the SSE payload so the frontend doesn't have to guess.
+4. **The SSE payload shape is only described in prose.** Pin the exact JSON (field names, timestamp format: epoch seconds or ISO) here, matching `PriceUpdate` in `backend/app/market/models.py`, because the frontend and backend agents build against it separately.
+5. **One SSE event per ticker, or one batched event per tick?** A batched event (a map of ticker → update) is simpler for the client and smaller on the wire. State which one.
+6. **Adding an unknown ticker.** What happens when a user adds `ZZZZ`? With the simulator, does it invent a seed price? With Massive, is the ticker validated against the API, and what error comes back if it doesn't exist? Is there a format check (e.g. 1–5 uppercase letters)?
+7. **Removing a watched ticker that still has an open position.** The position still needs a live price for valuation. Clarify that the market data source tracks the union of the watchlist and held positions, not just the watchlist.
+8. **Trading a ticker with no price yet.** Right after a ticker is added, the cache may have no price for it. Should the trade be rejected (409/422) or wait briefly?
+
+**Portfolio / trading**
+
+9. **Quantity rules.** Fractional shares are allowed. Is there a minimum (e.g. 0.0001) and a fixed decimal precision? Must quantity be > 0? Can a user trade a ticker that isn't on the watchlist, and does the trade add it automatically?
+10. **Average cost on sells.** Confirm that sells leave avg_cost unchanged, and that the position row is deleted when quantity reaches 0. Watch for float leftovers like `1e-12` and define an epsilon or rounding rule.
+11. **Realized P&L.** Only unrealized P&L is shown. If realized P&L isn't needed anywhere, say so explicitly; the trades log is enough to compute it later.
+12. **Money as floats.** Storing cash and prices as `REAL` lets rounding errors build up. That's fine for a simulator, but state a rounding rule (e.g. round cash to cents after each trade) so tests are deterministic.
+13. **The `GET /api/portfolio` response shape and the trade error format are not specified.** Define the JSON for success and for errors (e.g. `{"error": "insufficient_cash", "detail": "..."}` with 400), since the chat flow has to pass these errors back to the user.
+
+**Snapshots / P&L chart**
+
+14. **Snapshot growth.** A snapshot every 30s adds about 2,900 rows a day, with no end. SQLite can handle that, but should `/api/portfolio/history` downsample or limit the range? And are snapshots taken while no browser is connected?
+15. **Empty chart on first launch.** Record an initial snapshot when the database is seeded so the P&L chart has a starting point.
+
+**LLM / chat**
+
+16. **Several trades in one response, some of which fail.** Are trades executed in order and independently (some succeed, some fail), or all-or-nothing? Recommendation: in order, independently, with a result returned for each trade.
+17. **"The error is included in the chat response so the LLM can inform the user" implies a second LLM call after execution.** Is that intended? A simpler option: make one LLM call, execute the actions, then append a system-generated result line (e.g. "Buy 100 TSLA failed: insufficient cash") to the message shown to the user. Pick one.
+18. **Chat API shapes.** Define the JSON returned by `POST /api/chat` (the message plus a status for each action). There is also no endpoint to load earlier messages when the page reloads: add `GET /api/chat/history`, or state that history isn't shown after a reload.
+19. **History window.** "Recent" conversation history is undefined. How many earlier messages are sent to the LLM? Suggest the last 20.
+20. **Mock mode behavior.** Specify the deterministic mock responses (e.g. a message containing "buy" triggers a buy of 1 AAPL share) so the E2E tests and the backend agree.
+21. **Missing or invalid API key with `LLM_MOCK=false`.** The chat endpoint should return a clear error, not a 500. Specify it.
+22. **Optional schema fields.** `trades` and `watchlist_changes` are listed as optional, but some structured-output modes require every field. Recommendation: make them required arrays that may be empty; that's also easier to validate.
+
+**Frontend / ops**
+
+23. **When the database is initialized.** Section 7 says "on startup (or first request)". Choose one. Startup (FastAPI lifespan) is simpler, avoids a race between the snapshot task and the first request, and the market data source needs the watchlist at startup anyway.
+24. **Initial prices in the frontend.** Before the first SSE event arrives, where do watchlist prices come from? `GET /api/watchlist` returns the latest prices; confirm the frontend uses it for the first render.
+25. **Volume path mismatch.** Section 4 says the top-level `db/` is the volume mount target, but section 11 uses a named volume (`finally-data`), which never touches the host `db/` directory. Pick one. A named volume is simpler and works the same on every OS; with it, `db/` only matters for local development outside Docker.
+26. **Local development outside Docker.** How does a developer run the frontend and backend separately? The Next dev server on port 3000 would need a proxy to `:8000` for `/api/*`; otherwise "no CORS needed" is only true inside the built container. Specify a Next `rewrites` config or a dev proxy.
+27. **E2E SSE resilience test.** How is the disconnect triggered: stopping the backend container, or switching Playwright's network offline? One sentence would settle it.
+
+### 13.3 Opportunities to Simplify
+
+28. **Use natural keys for `watchlist` and `positions`.** Both already have a unique `(user_id, ticker)`. Making that the primary key and dropping the UUID `id` column removes UUID generation and makes upserts (`INSERT ... ON CONFLICT`) simpler.
+29. **Keep snapshot history small.** Either take snapshots only after trades and on the timer while an SSE client is connected, or keep the 30s timer and cap the history endpoint to the last N points. Either way the chart stays cheap.
+
+

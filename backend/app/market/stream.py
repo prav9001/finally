@@ -14,14 +14,20 @@ from .cache import PriceCache
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/stream", tags=["streaming"])
+# Maximum gap between events. If no price has changed for this long (e.g. Massive
+# polling every 15s, or a closed market), a `heartbeat` event is sent so the client
+# can tell a quiet stream from a dead one.
+HEARTBEAT_INTERVAL = 2.0
 
 
 def create_stream_router(price_cache: PriceCache) -> APIRouter:
     """Create the SSE streaming router with a reference to the price cache.
 
-    This factory pattern lets us inject the PriceCache without globals.
+    This factory pattern lets us inject the PriceCache without globals. A new
+    router is created on every call, so building several apps (e.g. in tests)
+    never registers the route twice.
     """
+    router = APIRouter(prefix="/api/stream", tags=["streaming"])
 
     @router.get("/prices")
     async def stream_prices(request: Request) -> StreamingResponse:
@@ -31,6 +37,13 @@ def create_stream_router(price_cache: PriceCache) -> APIRouter:
         with EventSource and receives events in the format:
 
             data: {"AAPL": {"ticker": "AAPL", "price": 190.50, ...}, ...}
+
+        When no price has changed for HEARTBEAT_INTERVAL seconds it sends a
+        named event instead, which clients listen for with
+        addEventListener("heartbeat", ...):
+
+            event: heartbeat
+            data: {}
 
         Includes a retry directive so the browser auto-reconnects on
         disconnection (EventSource built-in behavior).
@@ -52,16 +65,21 @@ async def _generate_events(
     price_cache: PriceCache,
     request: Request,
     interval: float = 0.5,
+    heartbeat_interval: float = HEARTBEAT_INTERVAL,
 ) -> AsyncGenerator[str, None]:
     """Async generator that yields SSE-formatted price events.
 
-    Sends all prices every `interval` seconds. Stops when the client
-    disconnects (detected via request.is_disconnected()).
+    Checks the cache every `interval` seconds and sends all prices when any has
+    changed. If nothing has been sent for `heartbeat_interval` seconds, sends a
+    `heartbeat` event. Stops when the client disconnects (detected via
+    request.is_disconnected()).
     """
     # Tell the client to retry after 1 second if the connection drops
     yield "retry: 1000\n\n"
 
     last_version = -1
+    loop = asyncio.get_running_loop()
+    last_sent = loop.time()
     client_ip = request.client.host if request.client else "unknown"
     logger.info("SSE client connected: %s", client_ip)
 
@@ -81,6 +99,11 @@ async def _generate_events(
                     data = {ticker: update.to_dict() for ticker, update in prices.items()}
                     payload = json.dumps(data)
                     yield f"data: {payload}\n\n"
+                    last_sent = loop.time()
+
+            if loop.time() - last_sent >= heartbeat_interval:
+                yield "event: heartbeat\ndata: {}\n\n"
+                last_sent = loop.time()
 
             await asyncio.sleep(interval)
     except asyncio.CancelledError:

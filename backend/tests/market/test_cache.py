@@ -101,3 +101,22 @@ class TestPriceCache:
         cache = PriceCache()
         update = cache.update("AAPL", 190.12345)
         assert update.price == 190.12
+
+    def test_session_open_is_first_price(self):
+        """The first recorded price becomes the session open and stays fixed."""
+        cache = PriceCache()
+        cache.update("AAPL", 190.00)
+        cache.update("AAPL", 191.00)
+        update = cache.update("AAPL", 190.52)
+        assert update.session_open == 190.00
+        assert update.session_change_percent == 0.2737
+
+    def test_session_open_resets_after_remove(self):
+        """Removing and re-adding a ticker starts a new session."""
+        cache = PriceCache()
+        cache.update("AAPL", 190.00)
+        cache.update("AAPL", 195.00)
+        cache.remove("AAPL")
+        update = cache.update("AAPL", 200.00)
+        assert update.session_open == 200.00
+        assert update.session_change_percent == 0.0

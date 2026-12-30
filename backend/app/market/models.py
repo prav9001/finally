@@ -14,6 +14,13 @@ class PriceUpdate:
     price: float
     previous_price: float
     timestamp: float = field(default_factory=time.time)  # Unix seconds
+    # First price recorded for this ticker since it started being tracked.
+    # Defaults to previous_price when not supplied (PriceCache always supplies it).
+    session_open: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.session_open is None:
+            object.__setattr__(self, "session_open", self.previous_price)
 
     @property
     def change(self) -> float:
@@ -36,6 +43,13 @@ class PriceUpdate:
             return "down"
         return "flat"
 
+    @property
+    def session_change_percent(self) -> float:
+        """Percentage change from the session open price."""
+        if not self.session_open:
+            return 0.0
+        return round((self.price - self.session_open) / self.session_open * 100, 4)
+
     def to_dict(self) -> dict:
         """Serialize for JSON / SSE transmission."""
         return {
@@ -46,4 +60,6 @@ class PriceUpdate:
             "change": self.change,
             "change_percent": self.change_percent,
             "direction": self.direction,
+            "session_open": self.session_open,
+            "session_change_percent": self.session_change_percent,
         }

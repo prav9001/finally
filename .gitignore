@@ -205,3 +205,13 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# FinAlly: local SQLite database (db/.gitkeep stays committed)
+db/*.db
+db/*.db-*
+
+# FinAlly: Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
