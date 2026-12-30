@@ -1,10 +1,12 @@
 # Market Data Backend — Summary
 
-**Status:** Complete, tested, reviewed, all issues resolved.
+**Status:** Complete and tested. The Massive client has been tested against a local fake API only, not the live one.
+
+The current design reference is `planning/MARKET_DATA_DESIGN.md`. It lists the Massive client bugs fixed after the review below.
 
 ## What Was Built
 
-A complete market data subsystem in `backend/app/market/` (8 modules, ~500 lines) providing live price simulation and real market data via a unified interface.
+A complete market data subsystem in `backend/app/market/` (9 modules) providing live price simulation and real market data via a unified interface.
 
 ### Architecture
 
@@ -31,6 +33,7 @@ MarketDataSource (ABC)
 | `seed_prices.py` | Realistic seed prices, per-ticker GBM params (drift/volatility), correlation groups |
 | `simulator.py` | `GBMSimulator` (Geometric Brownian Motion with Cholesky-correlated moves) + `SimulatorDataSource` |
 | `massive_client.py` | `MassiveDataSource` — REST polling client for Polygon.io via the `massive` package |
+| `tickers.py` | `validate_ticker()` and `reconcile_tickers()` (tracked set = watchlist + open positions) |
 | `factory.py` | `create_market_data_source()` — selects simulator or Massive based on `MASSIVE_API_KEY` env var |
 | `stream.py` | `create_stream_router()` — FastAPI SSE endpoint factory using version-based change detection |
 
@@ -44,7 +47,7 @@ MarketDataSource (ABC)
 
 ## Test Suite
 
-**73 tests, all passing.** 6 test modules in `backend/tests/market/`.
+**106 tests, all passing.** 9 test modules in `backend/tests/market/`. The table shows the original suite; `test_stream.py`, `test_massive_wire.py` (real client over local HTTP) and `test_tickers.py` were added later.
 
 | Module | Tests | Coverage |
 |--------|-------|----------|

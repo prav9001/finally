@@ -18,22 +18,30 @@ class PriceCache:
     def __init__(self) -> None:
         self._prices: dict[str, PriceUpdate] = {}
         self._lock = Lock()
-        self._version: int = 0  # Monotonically increasing; bumped on every update
+        self._version: int = 0  # Monotonically increasing; bumped on every change
 
-    def update(self, ticker: str, price: float, timestamp: float | None = None) -> PriceUpdate:
+    def update(
+        self,
+        ticker: str,
+        price: float,
+        timestamp: float | None = None,
+        session_open: float | None = None,
+    ) -> PriceUpdate:
         """Record a new price for a ticker. Returns the created PriceUpdate.
 
         Automatically computes direction and change from the previous price.
-        If this is the first update for the ticker, previous_price == price (direction='flat')
-        and that price becomes the ticker's session open. The session open is kept for
-        the life of the cache entry; remove() discards it, so a re-added ticker starts a
-        new session.
+        If this is the first update for the ticker, previous_price == price (direction='flat').
+
+        session_open is the baseline for the daily change %. A source that knows the real
+        baseline (Massive: previous close) passes it on every update. Otherwise the first
+        price seen is used and kept until remove() discards the entry.
         """
         with self._lock:
             ts = timestamp or time.time()
             prev = self._prices.get(ticker)
             previous_price = prev.price if prev else price
-            session_open = prev.session_open if prev else price
+            if session_open is None:
+                session_open = prev.session_open if prev else price
 
             update = PriceUpdate(
                 ticker=ticker,
@@ -62,9 +70,10 @@ class PriceCache:
         return update.price if update else None
 
     def remove(self, ticker: str) -> None:
-        """Remove a ticker from the cache (e.g., when removed from watchlist)."""
+        """Remove a ticker. Bumps the version so SSE clients see the removal."""
         with self._lock:
-            self._prices.pop(ticker, None)
+            if self._prices.pop(ticker, None) is not None:
+                self._version += 1
 
     @property
     def version(self) -> int:

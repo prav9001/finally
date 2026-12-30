@@ -14,7 +14,8 @@ class PriceUpdate:
     price: float
     previous_price: float
     timestamp: float = field(default_factory=time.time)  # Unix seconds
-    # First price recorded for this ticker since it started being tracked.
+    # Baseline for the daily change: previous close (Massive) or the first price
+    # recorded since the ticker started being tracked (simulator).
     # Defaults to previous_price when not supplied (PriceCache always supplies it).
     session_open: float | None = None
 

@@ -12,6 +12,24 @@ from .simulator import SimulatorDataSource
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_POLL_INTERVAL = 15.0  # Seconds; 4 requests/min, under a 5/min limit
+MIN_POLL_INTERVAL = 1.0
+
+
+def _poll_interval() -> float:
+    """MASSIVE_POLL_INTERVAL in seconds, or the default if unset or invalid."""
+    raw = os.environ.get("MASSIVE_POLL_INTERVAL", "").strip()
+    if not raw:
+        return DEFAULT_POLL_INTERVAL
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not MIN_POLL_INTERVAL <= value < float("inf"):
+        logger.warning("Ignoring invalid MASSIVE_POLL_INTERVAL=%r", raw)
+        return DEFAULT_POLL_INTERVAL
+    return value
+
 
 def create_market_data_source(price_cache: PriceCache) -> MarketDataSource:
     """Create the appropriate market data source based on environment variables.
@@ -25,7 +43,11 @@ def create_market_data_source(price_cache: PriceCache) -> MarketDataSource:
 
     if api_key:
         logger.info("Market data source: Massive API (real data)")
-        return MassiveDataSource(api_key=api_key, price_cache=price_cache)
+        return MassiveDataSource(
+            api_key=api_key,
+            price_cache=price_cache,
+            poll_interval=_poll_interval(),
+        )
     else:
         logger.info("Market data source: GBM Simulator")
         return SimulatorDataSource(price_cache=price_cache)

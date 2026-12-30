@@ -77,7 +77,7 @@ async def _generate_events(
     # Tell the client to retry after 1 second if the connection drops
     yield "retry: 1000\n\n"
 
-    last_version = -1
+    last_version = 0  # A cache that was never written to has version 0
     loop = asyncio.get_running_loop()
     last_sent = loop.time()
     client_ip = request.client.host if request.client else "unknown"
@@ -95,11 +95,10 @@ async def _generate_events(
                 last_version = current_version
                 prices = price_cache.get_all()
 
-                if prices:
-                    data = {ticker: update.to_dict() for ticker, update in prices.items()}
-                    payload = json.dumps(data)
-                    yield f"data: {payload}\n\n"
-                    last_sent = loop.time()
+                # May be {}: that tells clients the last ticker was removed
+                data = {ticker: update.to_dict() for ticker, update in prices.items()}
+                yield f"data: {json.dumps(data)}\n\n"
+                last_sent = loop.time()
 
             if loop.time() - last_sent >= heartbeat_interval:
                 yield "event: heartbeat\ndata: {}\n\n"

@@ -4,13 +4,15 @@ How to implement all market data functionality in `backend/app/market/`: the uni
 
 It replaces `planning/archive/MARKET_DATA_DESIGN.md` as the reference design. The archived version contains the Massive bugs listed below.
 
-## 1. Status: what exists and what must change
+## 1. Status: what was fixed
 
-Most of this design is already implemented. The simulator path works today. **The Massive path does not: with a real API key, no price ever reaches the cache.** The existing tests miss this because they use mocks that accept any field name.
+This design is implemented in `backend/`. The database-dependent parts of §10 (ticker query, routes) wait for the database layer.
 
-Items 1–3 were reproduced by running the current code against a local HTTP server, through the real `massive` 2.2.0 client. Items 4–7 come from reading the code.
+The table lists what was wrong before. **With a real API key, no price ever reached the cache.** The tests missed this because they used mocks that accept any field name.
 
-| # | Problem in the current code | Effect | Fix |
+Items 1–3 were reproduced by running the old code against a local HTTP server, through the real `massive` 2.2.0 client. Items 4–7 come from reading the code.
+
+| # | Problem in the old code | Effect | Fix |
 |---|---|---|---|
 | 1 | `market_type=SnapshotMarketType.STOCKS` is formatted into the URL as `/locale/global/markets/SnapshotMarketType.STOCKS/` | Every request goes to a wrong URL | Pass the string `"stocks"` (§7) |
 | 2 | Reads `last_trade.timestamp`, which does not exist. The field is `sip_timestamp`, in nanoseconds | Every ticker is skipped with a warning | `extract_price()` and `to_unix_seconds()` (§7) |
@@ -22,7 +24,7 @@ Items 1–3 were reproduced by running the current code against a local HTTP ser
 
 Smaller additions: ticker validation and reconciliation (`tickers.py`, §5), a configurable poll interval (`MASSIVE_POLL_INTERVAL`, §9), and `app/main.py` wiring (§10).
 
-The code here was assembled from a scratch copy of the backend, where the full suite (106 tests, 22 of them new) and `ruff` pass. It has **not** been applied to `backend/`, and it has not been run against the live Massive API.
+The full suite (106 tests, 22 of them new) and `ruff` pass. The code has **not** been run against the live Massive API.
 
 ## 2. Architecture
 
